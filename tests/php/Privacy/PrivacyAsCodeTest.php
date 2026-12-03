@@ -10,7 +10,7 @@ use PHPUnit\Framework\TestCase;
 final class PrivacyAsCodeTest extends TestCase
 {
     private const PLACEHOLDER = '[COMPLETAR POR EL DUEÑO]';
-    private const FACTORY_SHA = '1072b8b26582d4285f4b8215ce5098548b4a03d8';
+    private const FACTORY_SHA = '7197ff10281762fb9f7e897bf15f768f45823438';
     private const FACTORY_AUDIT_REF = 'v1';
 
     /** Verifica que el mapa represente únicamente tratamientos observados. */

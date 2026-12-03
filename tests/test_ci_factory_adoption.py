@@ -78,7 +78,7 @@ class FactoryAdoptionTests(unittest.TestCase):
         general = "pl0n3r/factory/.github/workflows/etiquetas.yml@v1"
         pr_split = (
             "pl0n3r/factory/.github/workflows/etiquetas-pr.yml@"
-            "a2a2350b8ce686fda5aa06f49cd0e9accaa9ed98"
+            "7197ff10281762fb9f7e897bf15f768f45823438"
         )
         self.assertEqual(workflow.count(general), 3)
         self.assertEqual(workflow.count(pr_split), 1)
