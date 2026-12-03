@@ -14,7 +14,7 @@ WORKFLOW = ROOT / ".github/workflows/sincronizar-gobierno.yml"
 GENERAL = "pl0n3r/factory/.github/workflows/etiquetas.yml@v1"
 PR_SPLIT = (
     "pl0n3r/factory/.github/workflows/etiquetas-pr.yml@"
-    "a2a2350b8ce686fda5aa06f49cd0e9accaa9ed98"
+    "7197ff10281762fb9f7e897bf15f768f45823438"
 )
 
 
