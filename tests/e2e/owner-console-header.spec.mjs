@@ -32,6 +32,21 @@ test.describe('Propietario #1961: módulo arriba, navegación clara y diagnósti
     const jsSource = Buffer.from(await oldJs.arrayBuffer());
     const cssSource = Buffer.from(await oldCss.arrayBuffer());
 
+    // A historical entrypoint must use its own immutable ESM graph, not the
+    // current build's hashed chunks (which change when dependencies change).
+    const chunkNames = [
+      'AssetsManagement-D49PMvSy.js',
+      'CustomerServiceManagement-fCP497n-.js',
+      'OperationsProcessesPanel-CjPm4IAC.js',
+      'client-YWPnaJPF.js',
+    ];
+    const oldChunks = new Map(await Promise.all(chunkNames.map(async (name) => {
+      const response = await fetch(assetURL('chunks/' + name));
+      expect(response.ok, 'chunk del main fijado: ' + name).toBeTruthy();
+      return [name, Buffer.from(await response.arrayBuffer())];
+    })));
+    const chunkPattern = '**/build/chunks/*.js*';
+
     for (const width of [390, 1440]) {
       await page.setViewportSize({ width, height: 900 });
       await page.route('**/build/admin.js*', (route) => route.fulfill({
@@ -40,6 +55,12 @@ test.describe('Propietario #1961: módulo arriba, navegación clara y diagnósti
       await page.route('**/build/admin.css*', (route) => route.fulfill({
         status: 200, contentType: 'text/css', body: cssSource,
       }));
+      await page.route(chunkPattern, (route) => {
+        const name = new URL(route.request().url()).pathname.split('/').pop();
+        const body = oldChunks.get(name);
+        expect(body, 'chunk belongs to the pinned baseline: ' + name).toBeDefined();
+        return route.fulfill({ status: 200, contentType: 'text/javascript', body });
+      });
       await page.goto('/adminpl0n3r/empresas');
       await expect(page.locator('.control-kicker')).toContainText('CONTROL CENTER');
       await page.screenshot({
@@ -48,6 +69,7 @@ test.describe('Propietario #1961: módulo arriba, navegación clara y diagnósti
       });
       await page.unroute('**/build/admin.js*');
       await page.unroute('**/build/admin.css*');
+      await page.unroute(chunkPattern);
 
       for (const { href, title, key } of pages) {
         await page.goto(href);
