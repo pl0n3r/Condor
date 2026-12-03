@@ -9,6 +9,6 @@ permissions:
 
 jobs:
   privacidad:
-    uses: pl0n3r/factory/.github/workflows/privacidad.yml@7197ff10281762fb9f7e897bf15f768f45823438
+    uses: pl0n3r/factory/.github/workflows/privacidad.yml@1072b8b26582d4285f4b8215ce5098548b4a03d8
     with:
-      kit_ref: 7197ff10281762fb9f7e897bf15f768f45823438
+      kit_ref: 1072b8b26582d4285f4b8215ce5098548b4a03d8
