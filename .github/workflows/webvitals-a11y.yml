@@ -171,6 +171,11 @@ jobs:
           const sha = process.env.VITALS_HEAD_SHA;
           const browsers = ['chromium', 'webkit'];
           const flows = ['publico', 'tenant', 'plataforma'];
+          const metrics = {
+            lcp: { key: 'lcp_ms', limit: 4000, absent: 'NO_LCP_ENTRY' },
+            cls: { key: 'cls', limit: 0.25, absent: null },
+            inp: { key: 'inp_ms', limit: 500, absent: 'NO_INTERACTION_ENTRY' },
+          };
           for (const browser of browsers) {
             for (const flow of flows) {
               const path = resolve('test-results/webvitals', sha + '-' + browser + '-' + flow + '.json');
@@ -181,11 +186,32 @@ jobs:
                   !report.axe || !report.thresholds) {
                 throw new Error('Informe incompleto o no elegible: ' + browser + '/' + flow);
               }
-              for (const metric of ['lcp', 'cls', 'inp']) {
-                if (report.vitals.supported[metric] === false &&
-                    (report.vitals[metric === 'cls' ? 'cls' : metric + '_ms'] !== null ||
-                    report.vitals.caveats[metric] !== 'API_NOT_SUPPORTED')) {
-                  throw new Error('Métrica no soportada declarada incorrectamente: ' + metric);
+              if (!Array.isArray(report.blocking) || report.blocking.length ||
+                  !Array.isArray(report.axe.violations) ||
+                  report.axe.violations.some(v => ['serious', 'critical'].includes(v.impact))) {
+                throw new Error('Hallazgo axe bloqueante o evidencia incompleta: ' + browser + '/' + flow);
+              }
+              for (const [metric, { key, limit, absent }] of Object.entries(metrics)) {
+                const supported = report.vitals.supported?.[metric];
+                const value = report.vitals[key];
+                const caveat = report.vitals.caveats?.[metric];
+                if (report.thresholds[key] !== limit || typeof supported !== 'boolean') {
+                  throw new Error('Contrato de métrica incorrecto: ' + metric);
+                }
+                if (metric === 'lcp' && browser === 'chromium' &&
+                    (!supported || !Number.isFinite(value))) {
+                  throw new Error('LCP Chromium real obligatorio: ' + flow);
+                }
+                if (!supported) {
+                  if (value !== null || caveat !== 'API_NOT_SUPPORTED') {
+                    throw new Error('Métrica no soportada declarada incorrectamente: ' + metric);
+                  }
+                } else if (value === null) {
+                  if (absent === null || caveat !== absent) {
+                    throw new Error('Métrica ausente declarada incorrectamente: ' + metric);
+                  }
+                } else if (!Number.isFinite(value) || value < 0 || value > limit || caveat !== null) {
+                  throw new Error('Valor de métrica inválido o fuera de umbral: ' + metric);
                 }
               }
             }
