@@ -56,6 +56,16 @@ async function setupObservers(page) {
   });
 }
 
+// Input/scroll can end LCP observation before the first entry is delivered.
+// Wait for the browser's real first paint candidate, not a fixed sleep or an
+// invented metric. The reported LCP still includes the full navigation time.
+async function waitForLcpBeforeInteraction(page) {
+  await page.waitForFunction(() => {
+    const state = window.__condorWebVitals;
+    return state && (!state.supported.lcp || state.lcp_ms !== null);
+  }, undefined, { timeout: 15_000 });
+}
+
 async function login(page, email) {
   await page.goto('/admin/login');
   await expect(page.getByRole('heading', { name: 'Ingresar a Condor' })).toBeVisible();
@@ -70,6 +80,7 @@ async function visitFlow(page, flow) {
     await expect(page.getByRole('heading', {
       name: 'Digitaliza tu negocio, sea del tamaño que sea.',
     })).toBeVisible();
+    await waitForLcpBeforeInteraction(page);
     // The public landing animates .mk-pick from 0 to 1 opacity with GSAP.
     // axe during that transition reports blended foreground/background colors,
     // not the contrast users see when the content is fully rendered.
@@ -94,6 +105,8 @@ async function visitFlow(page, flow) {
     await expect(page.getByRole('heading', { name: 'Empresa E2E' })).toBeVisible();
     const navigation = page.getByRole('navigation', { name: 'Navegación principal' });
     const group = navigation.getByRole('button', { name: 'Ventas', exact: true });
+    await expect(group).toBeVisible();
+    await waitForLcpBeforeInteraction(page);
     await group.click();
     await expect(group).toHaveAttribute('aria-expanded', 'true');
   } else {
@@ -103,9 +116,17 @@ async function visitFlow(page, flow) {
     // to the active module title; assert semantics, not retired copy.
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
     const navigation = page.getByRole('navigation', { name: 'Navegación de plataforma' });
-    const group = navigation.getByRole('button', { name: 'Empresas', exact: true });
+    // #1972: Empresas is now a direct link, not an expandable group. Audit
+    // the current global dashboard and exercise its actual in-page navigation
+    // so the same document retains its paint and interaction observations.
+    await expect(navigation.getByRole('link', { name: 'Empresas', exact: true }))
+      .toHaveAttribute('href', '/adminpl0n3r/empresas');
+    const group = navigation.getByRole('button', { name: 'Administración de plataforma', exact: true });
+    await expect(group).toBeVisible();
+    await waitForLcpBeforeInteraction(page);
     await group.click();
     await expect(group).toHaveAttribute('aria-expanded', 'true');
+    await expect(navigation.getByRole('link', { name: 'Integraciones globales', exact: true })).toBeVisible();
   }
 }
 
@@ -167,6 +188,10 @@ async function collect(page, browser, flow, testInfo) {
     inp: performanceData.inp_ms !== null &&
       performanceData.inp_ms > LIMITS.inp_ms,
   };
+  // The artifact must not declare PASS when the required Chromium LCP
+  // assertion would fail. Unsupported metrics remain explicit null values.
+  const missingRequiredLcp = testInfo.project.name === 'chromium' &&
+    (!performanceData.supported.lcp || performanceData.lcp_ms === null);
   const report = {
     schema_version: 1,
     head_sha: HEAD,
@@ -180,7 +205,8 @@ async function collect(page, browser, flow, testInfo) {
     axe: axeResult,
     blocking,
     exceeded: exceed,
-    verdict: blocking.length || Object.values(exceed).some(Boolean) ? 'FAIL' : 'PASS',
+    verdict: blocking.length || Object.values(exceed).some(Boolean) || missingRequiredLcp
+      ? 'FAIL' : 'PASS',
   };
   // Only synthetic metadata. No HTML, tokens, cookies, tenant records or PII.
   const directory = resolve('test-results/webvitals');
