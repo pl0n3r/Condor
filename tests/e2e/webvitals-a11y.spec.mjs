@@ -25,6 +25,8 @@ async function setupObservers(page) {
     const types = new Set(PerformanceObserver.supportedEntryTypes ?? []);
     const state = {
       lcp_ms: null,
+      lcp_candidates: [],
+      first_wheel_ms: null,
       cls: 0,
       interactions: new Map(),
       supported: {
@@ -34,6 +36,11 @@ async function setupObservers(page) {
       },
     };
     window.__condorWebVitals = state;
+    window.addEventListener('wheel', (event) => {
+      if (event.isTrusted && state.first_wheel_ms === null) {
+        state.first_wheel_ms = Math.round(performance.now());
+      }
+    }, { capture: true, passive: true });
     const install = (type, callback, options = {}) => {
       if (!types.has(type)) return;
       const observer = new PerformanceObserver((list) => {
@@ -43,6 +50,16 @@ async function setupObservers(page) {
     };
     install('largest-contentful-paint', (entry) => {
       state.lcp_ms = Math.round(entry.startTime);
+      // Diagnostic enums only: no page text, URLs, records or user identity.
+      if (location.pathname === '/' && state.lcp_candidates.length < 32) {
+        const element = entry.element;
+        const source = element?.closest('#home-title') ? 'hero_title' :
+          element?.closest('.mk-hero .mk-img') ? 'hero_image' :
+          element?.closest('.mk-hero') ? 'hero_other' :
+          element?.closest('#negocio') ? 'business_selector' :
+          element?.closest('.mk-site') ? 'public_other' : 'other';
+        state.lcp_candidates.push({ ms: state.lcp_ms, size: entry.size, source });
+      }
     });
     install('layout-shift', (entry) => {
       if (!entry.hadRecentInput) state.cls += entry.value;
@@ -86,10 +103,23 @@ async function visitFlow(page, flow) {
     // not the contrast users see when the content is fully rendered.
     // Audit the *real final UI*, without disabling animations or axe rules.
     await expect(page.locator('.mk-pick')).toHaveCSS('opacity', '1', { timeout: 15_000 });
-    // The #negocio heading reveals independently through IntersectionObserver.
-    // Scroll it into view and audit its real final colors, not an opacity tween.
+    // Finish the actual initial hero before interacting; a programmatic
+    // scroll can introduce a new below-the-fold LCP candidate in WebKit.
+    // A trusted wheel represents the user's scroll. Never discard observer
+    // records, cap LCP time, freeze the metric or disable page animations.
+    await page.locator('.mk-hero .mk-img img').evaluate(img => img.decode());
+    await page.evaluate(() => document.fonts.ready);
     const businessHead = page.locator('#negocio > .mk-head');
-    await businessHead.scrollIntoViewIfNeeded();
+    const target = await businessHead.boundingBox();
+    const viewport = page.viewportSize();
+    if (!target || !viewport) throw new Error('No se pudo medir el recorrido público');
+    const delta = Math.max(0, Math.ceil(target.y - viewport.height / 3));
+    if (delta > 0) {
+      await page.mouse.move(viewport.width / 2, viewport.height / 2);
+      await page.mouse.wheel(0, delta);
+      await page.waitForFunction(() => window.__condorWebVitals.first_wheel_ms !== null);
+    }
+    await expect(businessHead).toBeInViewport();
     await expect(businessHead).toHaveCSS('opacity', '1', { timeout: 15_000 });
     // Real, local interaction on the synthetic marketing selector (no network
     // or mutation). It permits EventTiming/INP observation when supported.
@@ -143,6 +173,10 @@ async function collect(page, browser, flow, testInfo) {
     return {
       supported: state.supported,
       lcp_ms: state.lcp_ms,
+      lcp_diagnostics: {
+        candidates: state.lcp_candidates,
+        first_wheel_ms: state.first_wheel_ms,
+      },
       cls: state.supported.cls ? Number(state.cls.toFixed(4)) : null,
       inp_ms: inp,
       observed_interactions: durations.length,
